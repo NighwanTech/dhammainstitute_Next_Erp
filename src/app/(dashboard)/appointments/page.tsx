@@ -12,6 +12,8 @@ interface Appointment {
   id: number; appointmentId: string; tokenNumber: number; patientName: string;
   gender: string; age: number; mobile: string; date: string; time: string; status: string;
   address: string; symptoms: string; aadhaar?: string | null; email?: string | null;
+  amount?: number | null; paymentStatus?: string | null; paymentMode?: string | null;
+  razorpayPaymentId?: string | null; razorpayOrderId?: string | null;
   department?: { id: number; name: string }; doctor?: { id: number; name: string };
 }
 
@@ -241,6 +243,38 @@ export default function AppointmentsPage() {
   const [error, setError]               = useState("");
   const [showExport, setShowExport]     = useState(false);
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null);
+  const [refundLoading, setRefundLoading] = useState(false);
+
+  const handleRefund = async (appointmentId: number, amount: number) => {
+    const confirmed = window.confirm(`Are you sure you want to refund ₹${amount} to the patient's original payment method via Razorpay?`);
+    if (!confirmed) return;
+
+    setRefundLoading(true);
+    try {
+      const token = localStorage.getItem("admin_token");
+      const res = await fetch(`${API_BASE}/appointments/${appointmentId}/refund`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ reason: "Admin initiated refund from ERP portal" }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        alert(`Success: ${data.message}`);
+        setSelectedAppointment(null);
+        fetchAppointments();
+      } else {
+        alert(data.message || "Failed to process refund");
+      }
+    } catch (err: any) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setRefundLoading(false);
+    }
+  };
+
 
   const [currentPage, setCurrentPage]   = useState(1);
   const [rowsPerPage, setRowsPerPage]   = useState(10);
@@ -283,6 +317,7 @@ export default function AppointmentsPage() {
     confirmed: "bg-blue-100 text-blue-700",
     completed: "bg-green-100 text-green-700",
     cancelled: "bg-red-100 text-red-700",
+    refunded:  "bg-purple-100 text-purple-700",
   };
 
   const handleSort = (key: string) => {
@@ -359,7 +394,7 @@ export default function AppointmentsPage() {
             </div>
 
             <div className="p-6 max-h-[70vh] overflow-y-auto bg-slate-50">
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-5">
                 <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Token No.</p>
                   <p className="text-3xl font-extrabold text-[#1a3a6b] mt-1">#{String(selectedAppointment.tokenNumber).padStart(2, "0")}</p>
@@ -372,6 +407,20 @@ export default function AppointmentsPage() {
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Date & Time</p>
                   <p className="font-bold text-gray-900 mt-2">{selectedAppointment.date}</p>
                   <p className="text-sm font-semibold text-blue-700 mt-0.5">{formatTime(selectedAppointment.time)}</p>
+                </div>
+                <div className="rounded-2xl bg-white border border-gray-100 p-4 shadow-sm">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Payment</p>
+                  <p className="text-xl font-extrabold text-emerald-600 mt-1">
+                    {Number(selectedAppointment.amount || 0) > 0 ? `₹${selectedAppointment.amount}` : "FREE OPD"}
+                  </p>
+                  <p className="text-xs font-semibold text-gray-600 mt-0.5">
+                    Status: <span className="font-bold uppercase text-emerald-700">{selectedAppointment.paymentStatus || "pending"}</span>
+                  </p>
+                  {selectedAppointment.razorpayPaymentId && (
+                    <p className="text-[10px] font-mono text-gray-400 mt-1 truncate" title={selectedAppointment.razorpayPaymentId}>
+                      ID: {selectedAppointment.razorpayPaymentId}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -407,7 +456,22 @@ export default function AppointmentsPage() {
                 </div>
               </div>
 
-              <div className="mt-5 flex justify-end">
+              <div className="mt-5 flex items-center justify-between gap-3 flex-wrap">
+                {selectedAppointment.paymentStatus === 'paid' && selectedAppointment.razorpayPaymentId ? (
+                  <button
+                    onClick={() => handleRefund(selectedAppointment.id, Number(selectedAppointment.amount || 0))}
+                    disabled={refundLoading}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1.5 shadow-sm disabled:opacity-50"
+                  >
+                    {refundLoading ? "Processing Refund..." : `Refund ₹${Number(selectedAppointment.amount || 0)} via Razorpay`}
+                  </button>
+                ) : selectedAppointment.paymentStatus === 'refunded' ? (
+                  <span className="text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl">
+                    ✓ Fee Refunded to Patient
+                  </span>
+                ) : (
+                  <div />
+                )}
                 <button
                   onClick={() => setSelectedAppointment(null)}
                   className="px-5 py-2.5 rounded-xl bg-[#1a3a6b] text-white text-sm font-bold hover:bg-[#15305a] transition shadow-sm"
@@ -525,6 +589,7 @@ export default function AppointmentsPage() {
                 <th className="px-4 py-3 text-center font-semibold text-gray-600 cursor-pointer hover:bg-gray-200 select-none" onClick={() => handleSort("time")}>
                   <div className="flex items-center justify-center gap-1">Time {renderSortIcon("time")}</div>
                 </th>
+                <th className="px-4 py-3 text-center font-semibold text-gray-600">Payment</th>
                 <th className="px-4 py-3 text-center font-semibold text-gray-600 cursor-pointer hover:bg-gray-200 select-none" onClick={() => handleSort("status")}>
                   <div className="flex items-center justify-center gap-1">Status {renderSortIcon("status")}</div>
                 </th>
@@ -543,6 +608,20 @@ export default function AppointmentsPage() {
                   <td className="px-4 py-3 text-gray-600">{apt.mobile}</td>
                   <td className="px-4 py-3 text-gray-600">{apt.department?.name || "-"}</td>
                   <td className="px-4 py-3 text-center font-medium">{formatTime(apt.time)}</td>
+                  <td className="px-4 py-3 text-center">
+                    <div className="flex flex-col items-center">
+                      <span className="font-bold text-gray-800 text-xs">
+                        ₹{Number(apt.amount || 0)}
+                      </span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full mt-0.5 ${
+                        apt.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-700' : apt.paymentStatus === 'refunded' ? 'bg-purple-100 text-purple-700' :
+                        apt.paymentStatus === 'free' || Number(apt.amount || 0) === 0 ? 'bg-blue-100 text-blue-700' :
+                        'bg-yellow-100 text-yellow-700'
+                      }`}>
+                        {(apt.paymentStatus || 'pending').toUpperCase()}
+                      </span>
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-center">
                     <span className={`px-2 py-1 rounded-full text-xs font-bold ${statusColors[apt.status] || "bg-gray-100 text-gray-600"}`}>
                       {apt.status}
@@ -596,6 +675,7 @@ export default function AppointmentsPage() {
                 </div>
                 <div className="font-semibold text-gray-800">{apt.patientName}</div>
                 <div className="text-xs text-gray-400 mt-0.5">{apt.gender}, {apt.age} yrs • {apt.mobile}</div>
+                <div className="text-xs font-semibold text-emerald-700 mt-0.5">Payment: ₹{Number(apt.amount || 0)} ({(apt.paymentStatus || 'pending').toUpperCase()})</div>
                 <div className="flex items-center justify-between mt-2">
                   <div className="text-xs text-gray-500">
                     <span className="font-medium">{apt.department?.name || "-"}</span>

@@ -33,6 +33,7 @@ interface Dept {
   nameHi: string;
   icon: string;
   consultationFee: number;
+  maxPatientsPerSlot?: number;
   isActive: boolean;
   sortOrder: number;
 }
@@ -107,9 +108,14 @@ function SortableCard({
 
       <div className="flex items-center justify-between mt-3 pl-5">
         <p className="text-xs text-gray-400">Order: {dept.sortOrder}</p>
-        <span className="text-xs font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded-full">
-          ₹{Number(dept.consultationFee || 0)}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full" title="Patients capacity per slot">
+            👥 {dept.maxPatientsPerSlot || 5}/slot
+          </span>
+          <span className="text-xs font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded-full">
+            ₹{Number(dept.consultationFee || 0)}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -133,9 +139,14 @@ function DragGhostCard({ dept }: { dept: Dept }) {
       <p className="text-xs text-gray-400 mt-0.5 pl-5">{dept.nameHi}</p>
       <div className="flex items-center justify-between mt-3 pl-5">
         <p className="text-xs text-gray-400">Order: {dept.sortOrder}</p>
-        <span className="text-xs font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded-full">
-          ₹{Number(dept.consultationFee || 0)}
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-full" title="Patients capacity per slot">
+            👥 {dept.maxPatientsPerSlot || 5}/slot
+          </span>
+          <span className="text-xs font-bold text-green-700 bg-green-50 border border-green-100 px-2 py-1 rounded-full">
+            ₹{Number(dept.consultationFee || 0)}
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -151,7 +162,7 @@ export default function DepartmentsPage() {
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState({
-    name: "", nameHi: "", icon: "", consultationFee: 0, sortOrder: 0,
+    name: "", nameHi: "", icon: "", consultationFee: 0, maxPatientsPerSlot: 5, sortOrder: 0,
   });
 
   const [activeDept, setActiveDept] = useState<Dept | null>(null);
@@ -258,7 +269,7 @@ export default function DepartmentsPage() {
       setShowForm(false);
       setEditId(null);
       fetchDepartments();
-      setForm({ name: "", nameHi: "", icon: "", consultationFee: 0, sortOrder: 0 });
+      setForm({ name: "", nameHi: "", icon: "", consultationFee: 0, maxPatientsPerSlot: 5, sortOrder: 0 });
     }
   };
 
@@ -269,6 +280,7 @@ export default function DepartmentsPage() {
       nameHi: dept.nameHi || "",
       icon: dept.icon || "",
       consultationFee: Number(dept.consultationFee || 0),
+      maxPatientsPerSlot: Number(dept.maxPatientsPerSlot || 5),
       sortOrder: dept.sortOrder,
     });
     setShowForm(true);
@@ -340,6 +352,19 @@ export default function DepartmentsPage() {
                   className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
                   placeholder="400"
                 />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-gray-600">Patients Per Slot (Capacity)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={form.maxPatientsPerSlot}
+                  onChange={e => setForm({ ...form, maxPatientsPerSlot: Math.max(1, Number(e.target.value)) })}
+                  className="w-full px-3 py-2 border rounded-lg text-sm mt-1"
+                  placeholder="5 (e.g. 2, 5, 20, 100)"
+                />
+                <p className="text-[11px] text-gray-400 mt-0.5">एक समय (slot) में कितने मरीज बुक कर सकते हैं</p>
               </div>
               <div>
                 <label className="text-xs font-medium text-gray-600">Sort Order</label>

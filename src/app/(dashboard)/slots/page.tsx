@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { RefreshCw, Zap, Plus, Trash2, X, Clock, CheckCircle, AlertCircle, Copy, Search, ChevronDown } from "lucide-react";
+import { RefreshCw, Zap, Plus, Trash2, X, Clock, CheckCircle, AlertCircle, Copy, Search, ChevronDown, Edit2 } from "lucide-react";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:5000/api";
 
-interface Doctor { id: number; name: string; consultationFee?: number; department?: { name: string }; opdStartTime?: string; opdEndTime?: string; slotDuration?: number }
-interface Slot { id: number; startTime: string; endTime: string; isBooked: boolean; isBlocked: boolean }
+interface Doctor { id: number; name: string; consultationFee?: number; department?: { name: string }; opdStartTime?: string; opdEndTime?: string; slotDuration?: number; maxPatientsPerSlot?: number }
+interface Slot { id: number; startTime: string; endTime: string; capacity?: number; bookedCount?: number; isBooked: boolean; isBlocked: boolean }
 
 function formatTime(t: string) {
   const [h, m] = t.split(":").map(Number);
@@ -30,9 +30,15 @@ export default function SlotsPage() {
   const [generating, setGenerating] = useState(false);
   const [days, setDays] = useState(7);
 
+  // Edit individual slot capacity modal state
+  const [editingSlot, setEditingSlot] = useState<Slot | null>(null);
+  const [editCapacity, setEditCapacity] = useState<number>(5);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   // Custom slot add state
   const [customTime, setCustomTime] = useState("09:00");
   const [customDuration, setCustomDuration] = useState(15);
+  const [customCapacity, setCustomCapacity] = useState(5);
   const [adding, setAdding] = useState(false);
 
   // Bulk add state
@@ -82,6 +88,7 @@ export default function SlotsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (doc?.opdStartTime) setCustomTime(doc.opdStartTime);
     if (doc?.slotDuration) setCustomDuration(doc.slotDuration);
+    if (doc?.maxPatientsPerSlot) setCustomCapacity(doc.maxPatientsPerSlot);
   }, [selectedDoctor, doctors]);
 
   const generateSlots = async () => {
@@ -97,7 +104,7 @@ export default function SlotsPage() {
       const res = await fetch(`${API_BASE}/slots`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
-        body: JSON.stringify({ departmentId: selectedDoctor, date: selectedDate, startTime: customTime, endTime }),
+        body: JSON.stringify({ departmentId: selectedDoctor, date: selectedDate, startTime: customTime, endTime, capacity: customCapacity }),
       });
       const data = await res.json();
       if (data.success) {
@@ -121,7 +128,7 @@ export default function SlotsPage() {
         const res = await fetch(`${API_BASE}/slots`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token()}` },
-          body: JSON.stringify({ departmentId: selectedDoctor, date: selectedDate, startTime: t, endTime }),
+          body: JSON.stringify({ departmentId: selectedDoctor, date: selectedDate, startTime: t, endTime, capacity: customCapacity }),
         });
         const data = await res.json();
         if (data.success) added++; else failed++;
@@ -132,6 +139,40 @@ export default function SlotsPage() {
     setShowBulk(false);
     fetchSlots();
     setBulkAdding(false);
+  };
+
+  const handleOpenEdit = (slot: Slot) => {
+    setEditingSlot(slot);
+    setEditCapacity(slot.capacity || 5);
+  };
+
+  const handleSaveSlotCapacity = async () => {
+    if (!editingSlot) return;
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`${API_BASE}/slots/${editingSlot.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token()}`,
+        },
+        body: JSON.stringify({
+          capacity: Math.max(1, editCapacity),
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Slot ${formatTime(editingSlot.startTime)} capacity updated to ${editCapacity}!`);
+        setEditingSlot(null);
+        fetchSlots();
+      } else {
+        showToast(data.message || "Failed to update slot", "error");
+      }
+    } catch {
+      showToast("Server error updating slot", "error");
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const deleteSlot = async (id: number) => {
@@ -175,8 +216,9 @@ export default function SlotsPage() {
   };
 
   const selectedDoc = doctors.find(d => d.id === selectedDoctor);
-  const available = slots.filter(s => !s.isBooked && !s.isBlocked).length;
-  const booked = slots.filter(s => s.isBooked).length;
+  const isSlotFull = (s: Slot) => s.isBooked || ((s.bookedCount || 0) >= (s.capacity || 1));
+  const available = slots.filter(s => !s.isBlocked && !isSlotFull(s)).length;
+  const booked = slots.filter(s => !s.isBlocked && isSlotFull(s)).length;
   const blocked = slots.filter(s => s.isBlocked).length;
 
   const filteredDoctors = doctors.filter(d => d.name.toLowerCase().includes(docSearch.toLowerCase()));
@@ -319,6 +361,12 @@ export default function SlotsPage() {
                       min={5} max={120} step={5}
                       className="px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 outline-none w-[100px]" />
                   </div>
+                  <div>
+                    <label className="text-xs font-medium text-gray-500 block mb-1">Capacity (Patients)</label>
+                    <input type="number" value={customCapacity} onChange={e => setCustomCapacity(Math.max(1, Number(e.target.value)))}
+                      min={1} max={500}
+                      className="px-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-green-500 outline-none w-[110px]" />
+                  </div>
                   {customTime && (
                     <div className="text-xs text-gray-500 pb-2.5">
                       → End: <span className="font-bold text-gray-700">{formatTime(addMinutes(customTime, customDuration))}</span>
@@ -367,7 +415,7 @@ export default function SlotsPage() {
                     </div>
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-gray-500">
-                        Each slot will be <span className="font-bold text-gray-700">{customDuration} min</span> long
+                        Each slot: <span className="font-bold text-gray-700">{customCapacity} patients</span>, duration <span className="font-bold text-gray-700">{customDuration} min</span>
                       </span>
                       <button onClick={addBulkSlots} disabled={bulkAdding || !bulkTimes.trim()}
                         className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-bold rounded-lg hover:bg-blue-700 disabled:opacity-50 transition">
@@ -439,10 +487,12 @@ export default function SlotsPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-2">
-                  {slots.map(slot => (
+                  {slots.map(slot => {
+                    const full = isSlotFull(slot);
+                    return (
                     <div key={slot.id}
                       className={`relative group rounded-xl border-2 text-center py-3 px-2 transition-all ${
-                        slot.isBooked
+                        full
                           ? "bg-red-50 border-red-200 text-red-700"
                           : slot.isBlocked
                           ? "bg-gray-100 border-gray-300 text-gray-400"
@@ -450,34 +500,43 @@ export default function SlotsPage() {
                       }`}
                     >
                       <div className="text-[13px] font-bold leading-tight">{formatTime(slot.startTime)}</div>
-                      <div className="text-[9px] mt-1 font-medium uppercase tracking-wide">
-                        {slot.isBooked ? "Booked" : slot.isBlocked ? "Blocked" : "Open"}
+                      <div className="text-[10px] text-gray-500 mt-1 font-medium">
+                        Booked: {slot.bookedCount || 0} / {slot.capacity || 5}
+                      </div>
+                      <div className="text-[9px] mt-0.5 font-bold uppercase tracking-wide">
+                        {full ? "Full" : slot.isBlocked ? "Blocked" : `${Math.max(0, (slot.capacity || 5) - (slot.bookedCount || 0))} Open`}
                       </div>
 
-                      {!slot.isBooked && (
-                        <div className="absolute inset-0 bg-white/90 rounded-xl opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center gap-1">
-                          {slot.isBlocked ? (
-                            <button onClick={() => unblockSlot(slot.id)}
-                              className="text-[9px] px-2 py-1 bg-green-500 text-white rounded font-bold hover:bg-green-600">
-                              Unblock
-                            </button>
-                          ) : (
-                            <button onClick={() => blockSlot(slot.id)}
-                              className="text-[9px] px-2 py-1 bg-yellow-500 text-white rounded font-bold hover:bg-yellow-600">
-                              Block
-                            </button>
-                          )}
-                          <button
-                            onClick={() => deleteSlot(slot.id)}
-                            disabled={deletingId === slot.id}
-                            className="text-[9px] px-2 py-1 bg-red-500 text-white rounded font-bold hover:bg-red-600 disabled:opacity-50"
-                          >
-                            {deletingId === slot.id ? "..." : <X size={10} />}
+                      {/* Action buttons on hover (available on all slots) */}
+                      <div className="absolute inset-0 bg-white/95 rounded-xl opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center gap-1 p-1">
+                        <button
+                          onClick={() => handleOpenEdit(slot)}
+                          title="Edit Slot Capacity"
+                          className="text-[9px] px-2 py-1 bg-blue-600 text-white rounded font-bold hover:bg-blue-700 flex items-center gap-0.5"
+                        >
+                          <Edit2 size={10} /> Edit
+                        </button>
+                        {slot.isBlocked ? (
+                          <button onClick={() => unblockSlot(slot.id)}
+                            className="text-[9px] px-1.5 py-1 bg-green-500 text-white rounded font-bold hover:bg-green-600">
+                            Unblock
                           </button>
-                        </div>
-                      )}
+                        ) : (
+                          <button onClick={() => blockSlot(slot.id)}
+                            className="text-[9px] px-1.5 py-1 bg-yellow-500 text-white rounded font-bold hover:bg-yellow-600">
+                            Block
+                          </button>
+                        )}
+                        <button
+                          onClick={() => deleteSlot(slot.id)}
+                          disabled={deletingId === slot.id}
+                          className="text-[9px] px-1.5 py-1 bg-red-500 text-white rounded font-bold hover:bg-red-600 disabled:opacity-50"
+                        >
+                          {deletingId === slot.id ? "..." : <X size={10} />}
+                        </button>
+                      </div>
                     </div>
-                  ))}
+                  ); })}
                 </div>
               )}
 
@@ -504,6 +563,67 @@ export default function SlotsPage() {
         <div className="text-center py-16 bg-white rounded-xl border border-gray-200 text-gray-400">
           <Clock size={48} className="mx-auto mb-3 opacity-20" />
           <p className="font-medium text-gray-500">Department select karein slots dekhne ke liye</p>
+        </div>
+      )}
+      {/* Edit Single Slot Capacity Modal */}
+      {editingSlot && (
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div>
+                <h3 className="text-base font-bold text-gray-800">
+                  Edit Slot: {formatTime(editingSlot.startTime)} - {formatTime(editingSlot.endTime)}
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Date: {selectedDate} • {selectedDoc?.name || "Department"}
+                </p>
+              </div>
+              <button onClick={() => setEditingSlot(null)} className="text-gray-400 hover:text-gray-600 p-1">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-3 bg-gray-50 rounded-xl text-xs flex justify-between items-center">
+                <span className="text-gray-500">Currently Booked:</span>
+                <span className="font-bold text-gray-800">{editingSlot.bookedCount || 0} Patients</span>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Slot Capacity (Max Patients for this Time)
+                </label>
+                <input
+                  type="number"
+                  min={Math.max(1, editingSlot.bookedCount || 1)}
+                  max={500}
+                  value={editCapacity}
+                  onChange={e => setEditCapacity(Number(e.target.value))}
+                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+                  placeholder="e.g. 10, 25, 50, 100"
+                />
+                <p className="text-[11px] text-gray-400 mt-1">
+                  सिर्फ इस एक समय ({formatTime(editingSlot.startTime)}) के स्लॉट में कितने मरीज बुक कर सकते हैं।
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t">
+              <button
+                onClick={() => setEditingSlot(null)}
+                className="flex-1 py-2.5 bg-gray-100 text-gray-700 font-semibold text-sm rounded-xl hover:bg-gray-200 transition"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveSlotCapacity}
+                disabled={savingEdit || editCapacity < 1}
+                className="flex-1 py-2.5 bg-blue-600 text-white font-bold text-sm rounded-xl hover:bg-blue-700 disabled:opacity-50 transition"
+              >
+                {savingEdit ? "Saving..." : "Save Changes"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
